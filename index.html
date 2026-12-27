@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#231610" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>Trade Risk & Profit Calculator</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      --espresso: #231610;
+      --chocolate: #3a241b;
+      --mocha: #5a3a2c;
+      --cream: #f6efe6;
+      --cream-soft: #eadbc8;
+      --ink: #231610;
+      --muted: #6f5547;
+      --ok: #2e7d5b;
+      --bad: #a63a3a;
+      --border: #cbb49b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: linear-gradient(160deg, var(--espresso), var(--chocolate));
+      color: var(--ink);
+      min-height: 100vh;
+      padding: 14px;
+    }
+    .app {
+      max-width: 840px;
+      margin: 0 auto;
+      background: var(--cream);
+      border: 2px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: 0 18px 45px rgba(0,0,0,0.35);
+    }
+    h1 { margin: 0 0 4px; font-size: 1.25rem; }
+    .sub { margin: 0 0 12px; color: var(--muted); font-size: 0.86rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+    label { display: block; font-size: 0.78rem; font-weight: 700; margin-bottom: 4px; color: var(--chocolate); }
+    input, select, button {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: #fffaf4;
+      color: var(--espresso);
+      font-size: 0.92rem;
+    }
+    button {
+      background: var(--espresso);
+      color: var(--cream);
+      font-weight: 700;
+      cursor: pointer;
+      border-color: var(--espresso);
+    }
+    button:hover { background: var(--mocha); }
+    .drop-zone {
+      margin-top: 10px;
+      border: 2px dashed var(--mocha);
+      border-radius: 12px;
+      padding: 12px;
+      background: #fffaf4;
+      text-align: center;
+    }
+    .candidates {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .cand-box {
+      background: var(--cream-soft);
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip {
+      width: auto;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+      border-radius: 999px;
+      background: #fffaf4;
+      color: var(--espresso);
+      border: 1.5px solid var(--mocha);
+    }
+    .chip.active { background: var(--espresso); color: var(--cream); }
+    .crop-stage {
+      margin-top: 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      background: #fffaf4;
+      display: none;
+    }
+    canvas {
+      max-width: 100%;
+      height: auto;
+      border-radius: 8px;
+      touch-action: none;
+      cursor: crosshair;
+      display: block;
+    }
+    .actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 9px; margin-top: 10px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+    .card {
+      background: var(--cream-soft);
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .k { font-size: 0.75rem; color: var(--muted); font-weight: 700; }
+    .v { font-size: 1.15rem; font-weight: 800; margin-top: 4px; }
+    .loss { color: var(--bad); }
+    .profit { color: var(--ok); }
+    .box {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 12px;
+      background: #fffaf4;
+      border: 1.5px dashed var(--border);
+      font-size: 0.85rem;
+      color: var(--chocolate);
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Trade Risk & Profit Calculator</h1>
+    <p class="sub">File Picker + Clipboard Paste + Top-3 Confirm -> USD Loss/Profit/Breakeven</p>
+
+    <div class="grid">
+      <div>
+        <label>Asset / Pair</label>
+        <select id="pair">
+          <option value="XAUUSD" data-pip="0.01" data-val="1">XAUUSD (Gold)</option>
+          <option value="GBPUSD" data-pip="0.0001" data-val="10">GBPUSD</option>
+          <option value="EURUSD" data-pip="0.0001" data-val="10">EURUSD</option>
+          <option value="USDCHF" data-pip="0.0001" data-val="10">USDCHF</option>
+          <option value="BTCUSD" data-pip="1" data-val="1">BTCUSD</option>
+        </select>
+      </div>
+      <div>
+        <label>Direction</label>
+        <select id="side">
+          <option value="SELL">SELL (Short)</option>
+          <option value="BUY">BUY (Long)</option>
+        </select>
+      </div>
+      <div>
+        <label>Sizing Mode</label>
+        <select id="mode">
+          <option value="RISK_USD">Risk in USD ($)</option>
+          <option value="LOTS">Fixed Lot Size</option>
+        </select>
+      </div>
+      <div>
+        <label>Risk ($) / Lot Size</label>
+        <input id="sizingVal" type="number" step="0.01" value="750" />
+      </div>
+      <div>
+        <label>Commission ($ / lot)</label>
+        <input id="comm" type="number" step="0.1" value="0" />
+      </div>
+      <div>
+        <label>Entry Price</label>
+        <input id="entry" type="number" step="any" value="3664.606" />
+      </div>
+      <div>
+        <label>Stop Loss (SL)</label>
+        <input id="sl" type="number" step="any" value="3693.239" />
+      </div>
+      <div>
+        <label>Take Profit (TP)</label>
+        <input id="tp" type="number" step="any" value="3567.305" />
+      </div>
+    </div>
+
+    <div id="dropZone" class="drop-zone">
+      <label style="margin-bottom:8px;">Screenshot Upload / Paste (PNG, JPG, WEBP)</label>
+      <input id="imgInput" type="file" accept="image/*,.png,.jpg,.jpeg,.webp" />
+      <div class="actions">
+        <button type="button" onclick="pasteFromClipboard()">Paste Screenshot</button>
+        <button type="button" onclick="document.getElementById('imgInput').click()">Open Gallery / Files</button>
+      </div>
+    </div>
+
+    <div class="candidates">
+      <div class="cand-box">
+        <label>SL Options (Tap to Confirm)</label>
+        <div id="slChips" class="chips"></div>
+      </div>
+      <div class="cand-box">
+        <label>TP Options (Tap to Confirm)</label>
+        <div id="tpChips" class="chips"></div>
+      </div>
+    </div>
+
+    <div class="crop-stage" id="cropStage">
+      <canvas id="chartCanvas"></canvas>
+      <div class="actions">
+        <button type="button" onclick="ocrCrop('entry')">OCR Crop -> Entry</button>
+        <button type="button" onclick="ocrCrop('sl')">OCR Crop -> SL Top-3</button>
+        <button type="button" onclick="ocrCrop('tp')">OCR Crop -> TP Top-3</button>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="button" onclick="inferSideAndCalc()">Auto-Check Side & Calc</button>
+      <button type="button" onclick="calc()">Calculate USD</button>
+    </div>
+
+    <div class="cards">
+      <div class="card"><div class="k">Est. Loss (USD)</div><div id="lossOut" class="v loss">$0.00</div></div>
+      <div class="card"><div class="k">Est. Profit (USD)</div><div id="profitOut" class="v profit">$0.00</div></div>
+      <div class="card"><div class="k">Calculated Lots</div><div id="lotsOut" class="v">-</div></div>
+      <div class="card"><div class="k">R:R Ratio</div><div id="rrOut" class="v">-</div></div>
+      <div class="card"><div class="k">Breakeven</div><div id="beOut" class="v">-</div></div>
+    </div>
+
+    <div id="logBox" class="box">Ready. Gallery se file lein, drag-drop karein, ya screenshot copy kar ke Paste Screenshot dabayein.</div>
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    const canvas = document.getElementById('chartCanvas');
+    const ctx = canvas.getContext('2d');
+    let loadedImg = null, dragging = false, startPt = null, cropRect = null, activeUrl = null;
+
+    function setLog(msg) { document.getElementById('logBox').textContent = msg; }
+
+    function loadImageBlob(blobOrFile, label = 'image') {
+      if (!blobOrFile || !(blobOrFile instanceof Blob)) {
+        setLog('File valid nahi hai. Dobara screenshot select karein.');
+        return;
+      }
+      if (activeUrl) URL.revokeObjectURL(activeUrl);
+      activeUrl = URL.createObjectURL(blobOrFile);
+
+      const img = new Image();
+      img.onload = () => {
+        loadedImg = img;
+        const scale = Math.min(1, 760 / img.width);
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        cropRect = {
+          x: Math.round(canvas.width * 0.52),
+          y: Math.round(canvas.height * 0.18),
+          w: Math.round(canvas.width * 0.44),
+          h: Math.round(canvas.height * 0.14)
+        };
+        document.getElementById('cropStage').style.display = 'block';
+        drawCanvas();
+        setLog(`Loaded ${label} (${img.width}x${img.height}). SL ya TP number par box drag karein.`);
+      };
+      img.onerror = () => {
+        setLog(`Image decode nahi ho saki (${label}). PNG/JPG mein save kar ke dobara try karein.`);
+      };
+      img.src = activeUrl;
+    }
+
+    document.getElementById('imgInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) {
+        setLog('Koi file select nahi hui.');
+        return;
+      }
+      loadImageBlob(file, file.name || 'file');
+      e.target.value = '';
+    });
+
+    const dropZone = document.getElementById('dropZone');
+    ['dragenter', 'dragover'].forEach(ev => dropZone.addEventListener(ev, e => {
+      e.preventDefault();
+      dropZone.style.background = '#eadbc8';
+    }));
+    ['dragleave', 'drop'].forEach(ev => dropZone.addEventListener(ev, e => {
+      e.preventDefault();
+      dropZone.style.background = '#fffaf4';
+    }));
+    dropZone.addEventListener('drop', e => {
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) loadImageBlob(file, file.name || 'dropped-image');
+    });
+
+    window.addEventListener('paste', e => {
+      const items = (e.clipboardData && e.clipboardData.items) || [];
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            loadImageBlob(blob, 'clipboard-image');
+            return;
+          }
+        }
+      }
+    });
+
+    async function pasteFromClipboard() {
+      if (!navigator.clipboard || !navigator.clipboard.read) {
+        setLog('Is browser mein Paste button permission nahi hai. Ctrl+V ya Open Gallery / Files use karein.');
+        return;
+      }
+      try {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const imgType = item.types.find(t => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            loadImageBlob(blob, 'clipboard-image');
+            return;
+          }
+        }
+        setLog('Clipboard mein koi image nahi mili. Pehle screenshot copy karein.');
+      } catch {
+        setLog('Clipboard access block hua. Open Gallery / Files ya drag-drop use karein.');
+      }
+    }
+
+    function renderChips(containerId, fieldId, values) {
+      const wrap = document.getElementById(containerId);
+      wrap.innerHTML = '';
+      const current = parseFloat(document.getElementById(fieldId).value);
+      const uniqueTop3 = [...new Set(values.filter(v => Number.isFinite(v)))].slice(0, 3);
+      if (!uniqueTop3.length) {
+        wrap.innerHTML = '<span style="font-size:0.78rem;color:#6f5547;">No OCR options yet</span>';
+        return;
+      }
+      uniqueTop3.forEach(val => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chip' + (Math.abs(val - current) < 1e-6 ? ' active' : '');
+        btn.textContent = String(val);
+        btn.onclick = () => {
+          document.getElementById(fieldId).value = val;
+          renderChips('slChips', 'sl', [...document.querySelectorAll('#slChips .chip')].map(b => parseFloat(b.textContent)));
+          renderChips('tpChips', 'tp', [...document.querySelectorAll('#tpChips .chip')].map(b => parseFloat(b.textContent)));
+          inferSideAndCalc();
+        };
+        wrap.appendChild(btn);
+      });
+    }
+
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = e.touches ? e.touches[0].clientX : e.clientX;
+      const cy = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: (cx - rect.left) * (canvas.width / rect.width),
+        y: (cy - rect.top) * (canvas.height / rect.height)
+      };
+    }
+
+    function drawCanvas() {
+      if (!loadedImg) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(loadedImg, 0, 0, canvas.width, canvas.height);
+      if (cropRect && cropRect.w > 4 && cropRect.h > 4) {
+        ctx.save();
+        ctx.strokeStyle = '#f6efe6';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(cropRect.x, cropRect.y, cropRect.w, cropRect.h);
+        ctx.fillStyle = 'rgba(180, 105, 62, 0.25)';
+        ctx.fillRect(cropRect.x, cropRect.y, cropRect.w, cropRect.h);
+        ctx.restore();
+      }
+    }
+
+    ['mousedown', 'touchstart'].forEach(ev => canvas.addEventListener(ev, e => {
+      if (!loadedImg) return;
+      dragging = true;
+      startPt = getPos(e);
+      cropRect = { x: startPt.x, y: startPt.y, w: 0, h: 0 };
+      drawCanvas();
+    }));
+
+    ['mousemove', 'touchmove'].forEach(ev => canvas.addEventListener(ev, e => {
+      if (!dragging || !startPt) return;
+      e.preventDefault();
+      const cur = getPos(e);
+      cropRect = {
+        x: Math.min(startPt.x, cur.x),
+        y: Math.min(startPt.y, cur.y),
+        w: Math.abs(cur.x - startPt.x),
+        h: Math.abs(cur.y - startPt.y)
+      };
+      drawCanvas();
+    }, { passive: false }));
+
+    ['mouseup', 'touchend'].forEach(ev => canvas.addEventListener(ev, () => { dragging = false; }));
+
+    async function ocrCrop(targetField) {
+      if (!loadedImg || !cropRect || cropRect.w < 8 || cropRect.h < 8) {
+        setLog('Pehle image par crop box drag karein.');
+        return;
+      }
+      const sx = Math.round(cropRect.x * (loadedImg.width / canvas.width));
+      const sy = Math.round(cropRect.y * (loadedImg.height / canvas.height));
+      const sw = Math.round(cropRect.w * (loadedImg.width / canvas.width));
+      const sh = Math.round(cropRect.h * (loadedImg.height / canvas.height));
+
+      const tmp = document.createElement('canvas');
+      tmp.width = sw * 2;
+      tmp.height = sh * 2;
+      tmp.getContext('2d').drawImage(loadedImg, sx, sy, sw, sh, 0, 0, tmp.width, tmp.height);
+
+      setLog(`Scanning ${targetField.toUpperCase()} candidates...`);
+      try {
+        const res = await Tesseract.recognize(tmp, 'eng', { tessedit_char_whitelist: '0123456789.,' });
+        const raw = (res.data.text || '').trim();
+        const matches = (raw.match(/\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+\.\d+/g) || [])
+          .map(s => parseFloat(s.replace(/,/g, '')))
+          .filter(n => Number.isFinite(n));
+
+        if (targetField === 'sl' || targetField === 'tp') {
+          const prev = parseFloat(document.getElementById(targetField).value);
+          const pool = [...matches];
+          if (Number.isFinite(prev)) pool.push(prev);
+          renderChips(targetField === 'sl' ? 'slChips' : 'tpChips', targetField, pool);
+          if (matches.length) {
+            document.getElementById(targetField).value = matches[0];
+            inferSideAndCalc();
+          }
+          setLog(`${targetField.toUpperCase()} Top-3 options ready from raw: "${raw}". Tap to confirm.`);
+        } else if (matches.length) {
+          document.getElementById('entry').value = matches[0];
+          inferSideAndCalc();
+          setLog(`Entry set to ${matches[0]} (raw: "${raw}").`);
+        }
+      } catch {
+        setLog('OCR failed. Manual number daal kar Calculate dabayein.');
+      }
+    }
+
+    function inferSideAndCalc() {
+      const entry = parseFloat(document.getElementById('entry').value);
+      const sl = parseFloat(document.getElementById('sl').value);
+      const tp = parseFloat(document.getElementById('tp').value);
+      if ([entry, sl, tp].some(Number.isNaN)) return;
+
+      const slDist = Math.abs(entry - sl);
+      const tpDist = Math.abs(tp - entry);
+      const sideSel = document.getElementById('side');
+
+      if (sl > entry && tp < entry) sideSel.value = 'SELL';
+      else if (sl < entry && tp > entry) sideSel.value = 'BUY';
+      else sideSel.value = slDist <= tpDist ? (sl >= entry ? 'SELL' : 'BUY') : (tp >= entry ? 'BUY' : 'SELL');
+
+      calc();
+    }
+
+    function calc() {
+      const pairEl = document.getElementById('pair');
+      const pip = parseFloat(pairEl.selectedOptions[0].dataset.pip);
+      const valPerPip = parseFloat(pairEl.selectedOptions[0].dataset.val);
+      const side = document.getElementById('side').value;
+      const mode = document.getElementById('mode').value;
+      const sizingVal = parseFloat(document.getElementById('sizingVal').value) || 0;
+      const commPerLot = parseFloat(document.getElementById('comm').value) || 0;
+      const entry = parseFloat(document.getElementById('entry').value);
+      const sl = parseFloat(document.getElementById('sl').value);
+      const tp = parseFloat(document.getElementById('tp').value);
+      if ([entry, sl, tp].some(Number.isNaN) || sizingVal <= 0) return;
+
+      const riskPips = Math.max(0.0001, Math.abs(entry - sl) / pip);
+      const rewardPips = Math.max(0, Math.abs(tp - entry) / pip);
+      let lots = mode === 'LOTS' ? sizingVal : sizingVal / (riskPips * valPerPip);
+      if (!Number.isFinite(lots) || lots <= 0) lots = 0.01;
+
+      const totalComm = commPerLot * lots;
+      const lossUsd = (riskPips * valPerPip * lots) + totalComm;
+      const profitUsd = (rewardPips * valPerPip * lots) - totalComm;
+      const rr = (rewardPips / riskPips).toFixed(2);
+      const beOffset = (totalComm / (valPerPip * lots)) * pip;
+      const bePrice = side === 'BUY' ? entry + beOffset : entry - beOffset;
+
+      document.getElementById('lossOut').textContent = `-$${lossUsd.toFixed(2)}`;
+      document.getElementById('profitOut').textContent = `+$${profitUsd.toFixed(2)}`;
+      document.getElementById('lotsOut').textContent = lots.toFixed(2);
+      document.getElementById('rrOut').textContent = `1 : ${rr}`;
+      document.getElementById('beOut').textContent = bePrice.toFixed(pip < 0.01 ? 5 : 2);
+    }
+
+    renderChips('slChips', 'sl', [3693.239]);
+    renderChips('tpChips', 'tp', [3567.305]);
+    inferSideAndCalc();
+  </script>
+</body>
+</html>
